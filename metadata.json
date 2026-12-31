@@ -1,0 +1,6 @@
+{
+  "name": "SVKP Institute — Shree Vasudevbhai & Kantibhai Patel Institute of Engineering",
+  "description": "Official institutional website and content management portal for Shree Vasudevbhai and Kantibhai Patel Institute of Engineering (SVKPIE), Kadi, Gujarat. AICTE approved and GTU affiliated (Code 971).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
