@@ -4,25 +4,33 @@ import {
   BookOpen,
   Building2,
   Calendar,
+  Database,
   Download,
   Image as ImageIcon,
   Inbox,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Pencil,
   Phone,
   Plus,
-  RotateCcw,
+  RefreshCw,
   Settings,
+  ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Trash2,
+  UploadCloud,
   Users,
   X,
 } from 'lucide-react';
 import { useInstitute } from '../context/InstituteContext';
 import { exportCsv, generateId } from '../services/dataService';
 import { CAMPUS_IMAGES } from '../data/seedData';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  FIREBASE_PROJECT_ID,
+  FIRESTORE_DATABASE_ID,
+} from '../lib/firebase';
 import type {
   Course,
   Department,
@@ -49,7 +57,7 @@ type AdminTab =
 
 const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'banner', label: 'Homepage Banner', icon: Sparkles },
+  { id: 'banner', label: 'Homepage Banner', icon: LayoutTemplate },
   { id: 'courses', label: 'Courses', icon: BookOpen },
   { id: 'departments', label: 'Departments', icon: Building2 },
   { id: 'faculty', label: 'Faculty', icon: Users },
@@ -58,15 +66,20 @@ const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ clas
   { id: 'gallery', label: 'Gallery Images', icon: ImageIcon },
   { id: 'enquiries', label: 'Enquiries & Inbox', icon: Inbox },
   { id: 'contact', label: 'Contact Info', icon: Phone },
-  { id: 'firebase', label: 'Firebase Guide', icon: Settings },
+  { id: 'firebase', label: 'Firebase Info', icon: Settings },
 ];
 
 export const AdminDashboardPage: React.FC = () => {
   const {
     data,
+    authReady,
+    dbConnected,
+    dbHasSeededData,
     adminSession,
-    signInAdmin,
+    signInWithGoogle,
     signOutAdmin,
+    refreshData,
+    seedDatabaseDefaults,
     updateHero,
     updateContact,
     upsertCourse,
@@ -85,17 +98,14 @@ export const AdminDashboardPage: React.FC = () => {
     deleteEnquiry,
     updateContactMessageStatus,
     deleteContactMessage,
-    resetAllData,
+    pushToast,
     navigate,
   } = useInstitute();
 
   const [tab, setTab] = useState<AdminTab>('overview');
-  const [loginEmail, setLoginEmail] = useState('admin@svkpinstitute.com');
-  const [loginPassword, setLoginPassword] = useState('svkp2026');
-  const [loginError, setLoginError] = useState('');
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmSeed, setConfirmSeed] = useState(false);
 
-  // Forms / Editing States
   const [heroDraft, setHeroDraft] = useState(data.hero);
   const [contactDraft, setContactDraft] = useState(data.contact);
 
@@ -106,21 +116,28 @@ export const AdminDashboardPage: React.FC = () => {
   const [editingEvent, setEditingEvent] = useState<NewsEvent | null>(null);
   const [editingGallery, setEditingGallery] = useState<GalleryItem | null>(null);
 
-  if (!adminSession) {
-    const handleLogin = (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!loginEmail.trim() || !loginPassword.trim()) {
-        setLoginError('Enter both email and passcode.');
-        return;
-      }
-      if (loginEmail.trim().toLowerCase() === 'admin@svkpinstitute.com' && loginPassword === 'svkp2026') {
-        setLoginError('');
-        signInAdmin(loginEmail.trim());
-      } else {
-        setLoginError('Use demo credentials: admin@svkpinstitute.com / svkp2026');
-      }
-    };
+  const runAsync = async (fn: () => Promise<void>, errorLabel: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch {
+      pushToast(errorLabel, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
+  if (!authReady) {
+    return (
+      <div className="bg-[#F8F9FB] py-24 px-6 text-center text-sm text-slate-600">
+        Verifying Firebase session...
+      </div>
+    );
+  }
+
+  // Signed-out gate: Real Firebase Google Login
+  if (!adminSession) {
     return (
       <div className="bg-[#F8F9FB] py-16 lg:py-24 px-6">
         <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl p-8">
@@ -132,54 +149,63 @@ export const AdminDashboardPage: React.FC = () => {
               <h1 className="font-display text-2xl font-medium text-[#0F2544] leading-tight">
                 Admin Portal
               </h1>
-              <p className="text-xs text-slate-500">SVKP Institute Content Management</p>
+              <p className="text-xs text-slate-500">Firebase Authentication · SVKP Institute</p>
             </div>
           </div>
 
-          <div className="mb-6 bg-[#FAF5EB] border border-[#E6CFA0] rounded-lg p-3.5 text-xs text-[#6B4A10] leading-relaxed">
-            <strong>Demo Mode Active:</strong> Changes persist locally in your browser using{' '}
-            <code className="font-mono">localStorage</code> because Firebase setup was skipped.
-            Connect Firebase Auth &amp; Firestore anytime using the in-dashboard setup guide.
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label htmlFor="adm-email" className="block text-xs font-semibold text-[#0F2544] mb-1.5">
-                Administrator Email
-              </label>
-              <input
-                id="adm-email"
-                type="email"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-md focus:border-[#0F2544] outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="adm-pass" className="block text-xs font-semibold text-[#0F2544] mb-1.5">
-                Demo Passcode
-              </label>
-              <input
-                id="adm-pass"
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-md focus:border-[#0F2544] outline-none"
-              />
-            </div>
-            {loginError && <p className="text-xs text-red-700">{loginError}</p>}
-
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-sm font-semibold transition-colors cursor-pointer"
-            >
-              Sign In to Dashboard
-            </button>
-          </form>
-
-          <p className="mt-4 text-[11px] text-slate-500 text-center font-mono">
-            admin@svkpinstitute.com · svkp2026
+          <p className="text-sm text-slate-600 leading-relaxed mb-6">
+            Sign in with the verified administrator Google account to manage courses, departments,
+            faculty, notices, events, gallery images, and student admission enquiries stored in
+            Cloud Firestore.
           </p>
+
+          <button
+            type="button"
+            onClick={() => runAsync(signInWithGoogle, 'Google Sign-In failed.')}
+            disabled={busy}
+            className="w-full py-3 px-4 rounded-md bg-[#0F2544] hover:bg-[#17345E] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+          >
+            {busy ? 'Signing in...' : 'Sign in with Google'}
+          </button>
+
+          <div className="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 space-y-1">
+            <p>
+              Configured Admin: <span className="font-mono text-[#0F2544]">{BOOTSTRAPPED_ADMIN_EMAIL}</span>
+            </p>
+            <p>
+              Firebase Project: <span className="font-mono">{FIREBASE_PROJECT_ID}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Signed-in but NOT allowlisted as Admin
+  if (!adminSession.isAdmin) {
+    return (
+      <div className="bg-[#F8F9FB] py-16 lg:py-24 px-6">
+        <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl p-8 text-center">
+          <ShieldAlert className="w-10 h-10 text-[#9E6E1B] mx-auto mb-3" />
+          <h1 className="font-display text-2xl font-medium text-[#0F2544]">
+            Admin Access Required
+          </h1>
+          <p className="mt-3 text-sm text-slate-600 leading-relaxed">
+            You are signed in as <span className="font-mono text-[#0F2544]">{adminSession.email}</span>,
+            which is not currently authorized to edit SVKP Institute database records.
+          </p>
+          <p className="mt-3 text-xs text-slate-500">
+            Sign in with <span className="font-mono">{BOOTSTRAPPED_ADMIN_EMAIL}</span> or ask the
+            primary administrator to add your UID (<span className="font-mono">{adminSession.uid}</span>)
+            under the <span className="font-mono">admins</span> collection in Firestore.
+          </p>
+          <button
+            type="button"
+            onClick={() => signOutAdmin()}
+            className="mt-6 px-5 py-2.5 rounded-md bg-[#0F2544] text-white text-sm font-medium cursor-pointer"
+          >
+            Sign Out
+          </button>
         </div>
       </div>
     );
@@ -201,10 +227,25 @@ export const AdminDashboardPage: React.FC = () => {
               SVKP Institute Admin Dashboard
             </h1>
             <p className="text-xs text-slate-300 mt-0.5">
-              Demo CMS Mode · Signed in as <span className="font-mono text-[#E6CFA0]">{adminSession.email}</span>
+              Connected to Cloud Firestore ·{' '}
+              <span className="font-mono text-[#E6CFA0]">{adminSession.email}</span>
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => runAsync(refreshData, 'Could not refresh records.')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/25 text-xs font-medium hover:bg-white/10 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Sync
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmSeed(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/25 text-xs font-medium hover:bg-white/10 cursor-pointer"
+            >
+              <UploadCloud className="w-3.5 h-3.5" /> Seed Defaults
+            </button>
             <button
               type="button"
               onClick={() => navigate('home')}
@@ -214,14 +255,7 @@ export const AdminDashboardPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setConfirmReset(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-white/25 text-xs font-medium hover:bg-white/10 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset Defaults
-            </button>
-            <button
-              type="button"
-              onClick={signOutAdmin}
+              onClick={() => signOutAdmin()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#B9872A] hover:bg-[#9E6E1B] text-white text-xs font-semibold cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" /> Sign Out
@@ -265,8 +299,31 @@ export const AdminDashboardPage: React.FC = () => {
           </nav>
         </aside>
 
-        {/* Main Workspace Panel */}
+        {/* Main Panel */}
         <main className="lg:col-span-9 space-y-6">
+          {/* Prompt to seed empty Firestore database (explicit user action) */}
+          {!dbHasSeededData && tab === 'overview' && (
+            <div className="bg-[#FAF5EB] border border-[#E6CFA0] rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-medium text-[#0F2544]">
+                  Initialize Cloud Firestore Database
+                </h2>
+                <p className="text-xs text-[#6B4A10] mt-1 leading-relaxed">
+                  Your Firestore database is currently empty. Upload the verified SVKP Institute
+                  courses, departments, hero banner, contact details, and starter notices in one click.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => runAsync(seedDatabaseDefaults, 'Failed to seed Firestore.')}
+                disabled={busy}
+                className="px-4 py-2.5 rounded-md bg-[#0F2544] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                {busy ? 'Uploading...' : 'Seed Default Data'}
+              </button>
+            </div>
+          )}
+
           {/* OVERVIEW */}
           {tab === 'overview' && (
             <div className="space-y-6">
@@ -295,17 +352,19 @@ export const AdminDashboardPage: React.FC = () => {
                 ))}
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-6">
-                <h2 className="font-display text-xl font-medium text-[#0F2544] mb-2">
-                  Content Verification Checklist
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Verified institutional facts from <span className="font-medium">svkpinstitute.com</span> and
-                  GTU records are already populated (GTU Code 971, Meghna Campus address, 5 diploma
-                  branches, hostel capacities 250/300, Principal Dilip Patel). Items marked{' '}
-                  <span className="font-medium text-[#9E6E1B]">Editable Placeholder</span> should be
-                  replaced with official photographs, staff rosters, notices, and event records.
-                </p>
+              <div className="bg-white border border-slate-200 rounded-xl p-6 flex items-start gap-4">
+                <Database className="w-5 h-5 text-[#9E6E1B] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-display text-xl font-medium text-[#0F2544]">
+                    Live Cloud Database Active
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">
+                    Every change made in this dashboard writes directly to Firestore project{' '}
+                    <span className="font-mono text-xs text-[#0F2544]">{FIREBASE_PROJECT_ID}</span>.
+                    Student admission enquiries and contact form submissions are protected by
+                    hardened security rules so only verified administrators can read them.
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -319,55 +378,15 @@ export const AdminDashboardPage: React.FC = () => {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  updateHero(heroDraft);
+                  runAsync(() => updateHero(heroDraft), 'Could not save homepage banner.');
                 }}
                 className="space-y-4"
               >
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2544] mb-1">Top Kicker Text</label>
-                  <input
-                    type="text"
-                    value={heroDraft.badgeText}
-                    onChange={(e) => setHeroDraft({ ...heroDraft, badgeText: e.target.value })}
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2544] mb-1">Hero Headline</label>
-                  <input
-                    type="text"
-                    value={heroDraft.headline}
-                    onChange={(e) => setHeroDraft({ ...heroDraft, headline: e.target.value })}
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2544] mb-1">Welcome Message</label>
-                  <textarea
-                    rows={2}
-                    value={heroDraft.welcomeText}
-                    onChange={(e) => setHeroDraft({ ...heroDraft, welcomeText: e.target.value })}
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2544] mb-1">Subheadline</label>
-                  <textarea
-                    rows={2}
-                    value={heroDraft.subheadline}
-                    onChange={(e) => setHeroDraft({ ...heroDraft, subheadline: e.target.value })}
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2544] mb-1">Banner Image URL</label>
-                  <input
-                    type="text"
-                    value={heroDraft.imageUrl}
-                    onChange={(e) => setHeroDraft({ ...heroDraft, imageUrl: e.target.value })}
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md font-mono text-xs"
-                  />
-                </div>
+                <Field label="Top Kicker Text" value={heroDraft.badgeText} onChange={(v) => setHeroDraft({ ...heroDraft, badgeText: v })} />
+                <Field label="Hero Headline" value={heroDraft.headline} onChange={(v) => setHeroDraft({ ...heroDraft, headline: v })} required />
+                <TextAreaField label="Welcome Message" value={heroDraft.welcomeText} onChange={(v) => setHeroDraft({ ...heroDraft, welcomeText: v })} />
+                <TextAreaField label="Subheadline" value={heroDraft.subheadline} onChange={(v) => setHeroDraft({ ...heroDraft, subheadline: v })} />
+                <Field label="Banner Image URL" value={heroDraft.imageUrl} onChange={(v) => setHeroDraft({ ...heroDraft, imageUrl: v })} />
                 <div className="pt-2 border-t border-slate-100">
                   <label className="inline-flex items-center gap-2 text-sm text-[#0F2544] font-medium cursor-pointer">
                     <input
@@ -390,9 +409,10 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-sm font-semibold cursor-pointer"
+                  disabled={busy}
+                  className="px-5 py-2.5 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Save Banner Changes
+                  Save Banner to Firestore
                 </button>
               </form>
             </div>
@@ -410,7 +430,7 @@ export const AdminDashboardPage: React.FC = () => {
                       id: generateId('course'),
                       slug: `program-${Date.now().toString(36)}`,
                       name: '',
-                      departmentId: data.departments[0]?.id || 'dept-comp',
+                      departmentId: data.departments[0]?.id || 'dept-computer',
                       departmentName: data.departments[0]?.name || 'Computer Engineering',
                       degreeType: 'After 10th Diploma (Polytechnic)',
                       duration: '3 Years (6 Semesters)',
@@ -430,7 +450,6 @@ export const AdminDashboardPage: React.FC = () => {
                   <Plus className="w-4 h-4" /> Add Course
                 </button>
               </div>
-
               <div className="divide-y divide-slate-200">
                 {data.courses.map((course) => (
                   <div key={course.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -451,7 +470,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteCourse(course.id)}
+                        onClick={() => runAsync(() => deleteCourse(course.id), 'Delete failed.')}
                         className="p-2 rounded-md border border-slate-200 hover:border-red-600 text-red-700 cursor-pointer"
                         aria-label={`Delete ${course.name}`}
                       >
@@ -517,7 +536,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteDepartment(dept.id)}
+                        onClick={() => runAsync(() => deleteDepartment(dept.id), 'Delete failed.')}
                         className="p-2 rounded-md border border-slate-200 hover:border-red-600 text-red-700 cursor-pointer"
                         aria-label={`Delete ${dept.name}`}
                       >
@@ -577,7 +596,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteFaculty(member.id)}
+                        onClick={() => runAsync(() => deleteFaculty(member.id), 'Delete failed.')}
                         className="p-2 rounded-md border border-slate-200 hover:border-red-600 text-red-700 cursor-pointer"
                         aria-label={`Delete ${member.name}`}
                       >
@@ -634,7 +653,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteNotice(notice.id)}
+                        onClick={() => runAsync(() => deleteNotice(notice.id), 'Delete failed.')}
                         className="p-2 rounded-md border border-slate-200 hover:border-red-600 text-red-700 cursor-pointer"
                         aria-label={`Delete ${notice.title}`}
                       >
@@ -692,7 +711,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteNewsEvent(ev.id)}
+                        onClick={() => runAsync(() => deleteNewsEvent(ev.id), 'Delete failed.')}
                         className="p-2 rounded-md border border-slate-200 hover:border-red-600 text-red-700 cursor-pointer"
                         aria-label={`Delete ${ev.title}`}
                       >
@@ -749,7 +768,7 @@ export const AdminDashboardPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteGalleryItem(item.id)}
+                          onClick={() => runAsync(() => deleteGalleryItem(item.id), 'Delete failed.')}
                           className="p-1.5 text-red-700 hover:bg-red-50 rounded cursor-pointer"
                           aria-label={`Delete ${item.title}`}
                         >
@@ -773,7 +792,7 @@ export const AdminDashboardPage: React.FC = () => {
                       Admission Enquiries ({data.enquiries.length})
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Entries submitted via the Admission Enquiry Form appear here live.
+                      Protected PII records loaded live from Cloud Firestore (admin-only access).
                     </p>
                   </div>
                   {data.enquiries.length > 0 && (
@@ -804,7 +823,7 @@ export const AdminDashboardPage: React.FC = () => {
 
                 {data.enquiries.length === 0 ? (
                   <p className="text-sm text-slate-500 py-6 text-center">
-                    No admission enquiries submitted yet. Test the form on the Admission page to see live entries here.
+                    No admission enquiries in Firestore yet.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -831,15 +850,21 @@ export const AdminDashboardPage: React.FC = () => {
                             </td>
                             <td className="py-3 px-3">
                               <div className="font-medium text-[#0F2544]">{enq.courseName}</div>
-                              {enq.message && <div className="text-slate-500 truncate max-w-[200px]">{enq.message}</div>}
+                              {enq.message && (
+                                <div className="text-slate-500 truncate max-w-[200px]">{enq.message}</div>
+                              )}
                             </td>
                             <td className="py-3 px-3">
                               <select
                                 value={enq.status}
                                 onChange={(e) =>
-                                  updateEnquiryStatus(
-                                    enq.id,
-                                    e.target.value as 'New' | 'Contacted' | 'Counselled' | 'Closed',
+                                  runAsync(
+                                    () =>
+                                      updateEnquiryStatus(
+                                        enq.id,
+                                        e.target.value as 'New' | 'Contacted' | 'Counselled' | 'Closed',
+                                      ),
+                                    'Status update failed.',
                                   )
                                 }
                                 className="px-2 py-1 border border-slate-300 rounded text-xs bg-white"
@@ -853,7 +878,7 @@ export const AdminDashboardPage: React.FC = () => {
                             <td className="py-3 px-3 text-right">
                               <button
                                 type="button"
-                                onClick={() => deleteEnquiry(enq.id)}
+                                onClick={() => runAsync(() => deleteEnquiry(enq.id), 'Delete failed.')}
                                 className="text-red-700 hover:underline cursor-pointer"
                               >
                                 Delete
@@ -867,7 +892,6 @@ export const AdminDashboardPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Contact Messages */}
               <div className="bg-white border border-slate-200 rounded-xl p-6">
                 <h2 className="font-display text-2xl font-medium text-[#0F2544] mb-4">
                   Contact Messages ({data.contactMessages.length})
@@ -891,9 +915,13 @@ export const AdminDashboardPage: React.FC = () => {
                           <select
                             value={msg.status}
                             onChange={(e) =>
-                              updateContactMessageStatus(
-                                msg.id,
-                                e.target.value as 'Unread' | 'Read' | 'Replied',
+                              runAsync(
+                                () =>
+                                  updateContactMessageStatus(
+                                    msg.id,
+                                    e.target.value as 'Unread' | 'Read' | 'Replied',
+                                  ),
+                                'Status update failed.',
                               )
                             }
                             className="px-2 py-1 border border-slate-300 rounded text-xs bg-white"
@@ -904,7 +932,7 @@ export const AdminDashboardPage: React.FC = () => {
                           </select>
                           <button
                             type="button"
-                            onClick={() => deleteContactMessage(msg.id)}
+                            onClick={() => runAsync(() => deleteContactMessage(msg.id), 'Delete failed.')}
                             className="text-xs text-red-700 hover:underline cursor-pointer"
                           >
                             Delete
@@ -927,167 +955,100 @@ export const AdminDashboardPage: React.FC = () => {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  updateContact(contactDraft);
+                  runAsync(() => updateContact(contactDraft), 'Could not save contact info.');
                 }}
                 className="space-y-4"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2544] mb-1">Office Phone</label>
-                    <input
-                      type="text"
-                      value={contactDraft.phone}
-                      onChange={(e) => setContactDraft({ ...contactDraft, phone: e.target.value })}
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2544] mb-1">Admission Mobile</label>
-                    <input
-                      type="text"
-                      value={contactDraft.admissionPhone}
-                      onChange={(e) =>
-                        setContactDraft({ ...contactDraft, admissionPhone: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2544] mb-1">Official Email</label>
-                    <input
-                      type="email"
-                      value={contactDraft.email}
-                      onChange={(e) => setContactDraft({ ...contactDraft, email: e.target.value })}
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2544] mb-1">Office Hours</label>
-                    <input
-                      type="text"
-                      value={contactDraft.officeHours}
-                      onChange={(e) =>
-                        setContactDraft({ ...contactDraft, officeHours: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                    />
-                  </div>
+                  <Field label="Office Phone" value={contactDraft.phone} onChange={(v) => setContactDraft({ ...contactDraft, phone: v })} />
+                  <Field label="Admission Mobile" value={contactDraft.admissionPhone} onChange={(v) => setContactDraft({ ...contactDraft, admissionPhone: v })} />
+                  <Field label="Official Email" type="email" value={contactDraft.email} onChange={(v) => setContactDraft({ ...contactDraft, email: v })} />
+                  <Field label="Office Hours" value={contactDraft.officeHours} onChange={(v) => setContactDraft({ ...contactDraft, officeHours: v })} />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2544] mb-1">Address Line 1</label>
-                  <input
-                    type="text"
-                    value={contactDraft.addressLine1}
-                    onChange={(e) =>
-                      setContactDraft({ ...contactDraft, addressLine1: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                  />
-                </div>
+                <Field label="Address Line 1" value={contactDraft.addressLine1} onChange={(v) => setContactDraft({ ...contactDraft, addressLine1: v })} />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2544] mb-1">Facebook URL</label>
-                    <input
-                      type="url"
-                      value={contactDraft.socialLinks.facebook}
-                      onChange={(e) =>
-                        setContactDraft({
-                          ...contactDraft,
-                          socialLinks: { ...contactDraft.socialLinks, facebook: e.target.value },
-                        })
-                      }
-                      placeholder="https://facebook.com/..."
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2544] mb-1">Instagram URL</label>
-                    <input
-                      type="url"
-                      value={contactDraft.socialLinks.instagram}
-                      onChange={(e) =>
-                        setContactDraft({
-                          ...contactDraft,
-                          socialLinks: { ...contactDraft.socialLinks, instagram: e.target.value },
-                        })
-                      }
-                      placeholder="https://instagram.com/..."
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-md"
-                    />
-                  </div>
+                  <Field
+                    label="Facebook URL"
+                    value={contactDraft.socialLinks.facebook}
+                    onChange={(v) =>
+                      setContactDraft({
+                        ...contactDraft,
+                        socialLinks: { ...contactDraft.socialLinks, facebook: v },
+                      })
+                    }
+                  />
+                  <Field
+                    label="Instagram URL"
+                    value={contactDraft.socialLinks.instagram}
+                    onChange={(v) =>
+                      setContactDraft({
+                        ...contactDraft,
+                        socialLinks: { ...contactDraft.socialLinks, instagram: v },
+                      })
+                    }
+                  />
                 </div>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-sm font-semibold cursor-pointer"
+                  disabled={busy}
+                  className="px-5 py-2.5 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Save Contact Information
+                  Save Contact Info to Firestore
                 </button>
               </form>
             </div>
           )}
 
-          {/* FIREBASE SETUP GUIDE */}
+          {/* FIREBASE INFO */}
           {tab === 'firebase' && (
             <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-5">
               <h2 className="font-display text-2xl font-medium text-[#0F2544]">
-                Connecting Firebase Later (Auth, Firestore &amp; Storage)
+                Connected Firebase Configuration
               </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                This application uses a clean repository adapter in{' '}
-                <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
-                  src/services/dataService.ts
-                </code>
-                . When you are ready to move from browser demo storage to live cloud persistence:
+              <dl className="divide-y divide-slate-200 text-sm">
+                <div className="py-3 flex justify-between gap-4">
+                  <dt className="text-slate-500">Project ID</dt>
+                  <dd className="font-mono text-[#0F2544]">{FIREBASE_PROJECT_ID}</dd>
+                </div>
+                <div className="py-3 flex justify-between gap-4">
+                  <dt className="text-slate-500">Firestore Database ID</dt>
+                  <dd className="font-mono text-xs text-[#0F2544] break-all text-right">
+                    {FIRESTORE_DATABASE_ID}
+                  </dd>
+                </div>
+                <div className="py-3 flex justify-between gap-4">
+                  <dt className="text-slate-500">Primary Admin Email</dt>
+                  <dd className="font-mono text-[#0F2544]">{BOOTSTRAPPED_ADMIN_EMAIL}</dd>
+                </div>
+                <div className="py-3 flex justify-between gap-4">
+                  <dt className="text-slate-500">Connection Check</dt>
+                  <dd className="font-medium text-[#0F2544]">
+                    {dbConnected ? 'Reachable' : 'Offline / Retry'}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-xs text-slate-600 leading-relaxed pt-2">
+                Security rules live in <code className="font-mono">firestore.rules</code> and schema
+                metadata lives in <code className="font-mono">firebase-blueprint.json</code>. Please
+                review and audit rules before sharing publicly.
               </p>
-              <ol className="list-decimal pl-5 space-y-3 text-sm text-slate-700 leading-relaxed">
-                <li>
-                  Create a Firebase project in the Firebase Console and enable{' '}
-                  <strong>Authentication</strong> (Google or Email/Password),{' '}
-                  <strong>Cloud Firestore</strong>, and <strong>Firebase Storage</strong>.
-                </li>
-                <li>
-                  Install the Firebase SDK: <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">npm install firebase</code>.
-                </li>
-                <li>
-                  Add your client configuration environment variables (<code className="font-mono text-xs">VITE_FIREBASE_API_KEY</code>,{' '}
-                  <code className="font-mono text-xs">VITE_FIREBASE_PROJECT_ID</code>, etc.) in a{' '}
-                  <code className="font-mono text-xs">.env.local</code> file.
-                </li>
-                <li>
-                  Replace the <code className="font-mono text-xs">localStorage</code> helpers in{' '}
-                  <code className="font-mono text-xs">src/services/dataService.ts</code> with Firestore
-                  collection calls for <code className="font-mono text-xs">courses</code>,{' '}
-                  <code className="font-mono text-xs">departments</code>,{' '}
-                  <code className="font-mono text-xs">faculty</code>,{' '}
-                  <code className="font-mono text-xs">notices</code>,{' '}
-                  <code className="font-mono text-xs">newsEvents</code>,{' '}
-                  <code className="font-mono text-xs">gallery</code>,{' '}
-                  <code className="font-mono text-xs">enquiries</code>, and{' '}
-                  <code className="font-mono text-xs">contactMessages</code>.
-                </li>
-                <li>
-                  Configure Firestore security rules allowing public read for catalog collections,
-                  public create for <code className="font-mono text-xs">enquiries</code> and{' '}
-                  <code className="font-mono text-xs">contactMessages</code>, and admin-only writes
-                  everywhere else.
-                </li>
-              </ol>
             </div>
           )}
         </main>
       </div>
 
-      {/* Reset Confirmation Modal */}
-      {confirmReset && (
-        <ModalShell title="Reset Demo Content?" onClose={() => setConfirmReset(false)}>
+      {/* Seed Confirmation Modal */}
+      {confirmSeed && (
+        <ModalShell title="Seed Default SVKP Data?" onClose={() => setConfirmSeed(false)}>
           <p className="text-sm text-slate-600 leading-relaxed">
-            This clears all local edits, added records, and demo enquiries, restoring the verified
-            SVKP Institute starting content.
+            This writes the default verified SVKP Institute hero banner, contact information, 5
+            courses, 5 departments, faculty placeholders, notices, events, and gallery items into
+            Cloud Firestore. Existing admission enquiries and contact messages are untouched.
           </p>
           <div className="mt-6 flex justify-end gap-3">
             <button
               type="button"
-              onClick={() => setConfirmReset(false)}
+              onClick={() => setConfirmSeed(false)}
               className="px-4 py-2 rounded-md border border-slate-300 text-xs font-medium text-[#0F2544] cursor-pointer"
             >
               Cancel
@@ -1095,12 +1056,12 @@ export const AdminDashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                resetAllData();
-                setConfirmReset(false);
+                setConfirmSeed(false);
+                runAsync(seedDatabaseDefaults, 'Seed failed.');
               }}
-              className="px-4 py-2 rounded-md bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-md bg-[#0F2544] text-white text-xs font-semibold cursor-pointer"
             >
-              Reset All Data
+              Upload Defaults
             </button>
           </div>
         </ModalShell>
@@ -1108,16 +1069,19 @@ export const AdminDashboardPage: React.FC = () => {
 
       {/* Course Edit Modal */}
       {editingCourse && (
-        <ModalShell title="Save Course" onClose={() => setEditingCourse(null)}>
+        <ModalShell title="Save Course to Firestore" onClose={() => setEditingCourse(null)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingCourse.name.trim()) return;
-              upsertCourse({
+              const next = {
                 ...editingCourse,
                 slug: editingCourse.slug || editingCourse.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-              });
-              setEditingCourse(null);
+              };
+              runAsync(async () => {
+                await upsertCourse(next);
+                setEditingCourse(null);
+              }, 'Failed to save course.');
             }}
             className="space-y-3"
           >
@@ -1130,33 +1094,35 @@ export const AdminDashboardPage: React.FC = () => {
             <Field label="Eligibility" value={editingCourse.eligibility} onChange={(v) => setEditingCourse({ ...editingCourse, eligibility: v })} />
             <TextAreaField label="Summary" value={editingCourse.summary} onChange={(v) => setEditingCourse({ ...editingCourse, summary: v })} />
             <TextAreaField label="Full Details" value={editingCourse.details} onChange={(v) => setEditingCourse({ ...editingCourse, details: v })} />
-            <ModalActions onCancel={() => setEditingCourse(null)} />
+            <ModalActions onCancel={() => setEditingCourse(null)} busy={busy} />
           </form>
         </ModalShell>
       )}
 
       {/* Department Edit Modal */}
       {editingDept && (
-        <ModalShell title="Save Department" onClose={() => setEditingDept(null)}>
+        <ModalShell title="Save Department to Firestore" onClose={() => setEditingDept(null)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingDept.name.trim()) return;
-              upsertDepartment(editingDept);
-              setEditingDept(null);
+              runAsync(async () => {
+                await upsertDepartment(editingDept);
+                setEditingDept(null);
+              }, 'Failed to save department.');
             }}
             className="space-y-3"
           >
             <Field label="Department Name" value={editingDept.name} onChange={(v) => setEditingDept({ ...editingDept, name: v })} required />
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Short Name" value={editingDept.shortName} onChange={(v) => setEditingDept({ ...editingDept, shortName: v })} />
-              <Field label="Code" value={editingDept.code} onChange={(v) => setEditingDept({ ...editingDept, code: v })} />
+              <Field label="Short Name" value={editingDept.shortName} onChange={(v) => setEditingDept({ ...editingDept, shortName: v })} required />
+              <Field label="Code" value={editingDept.code} onChange={(v) => setEditingDept({ ...editingDept, code: v })} required />
             </div>
-            <Field label="Intake" value={editingDept.intake} onChange={(v) => setEditingDept({ ...editingDept, intake: v })} />
+            <Field label="Intake" value={editingDept.intake} onChange={(v) => setEditingDept({ ...editingDept, intake: v })} required />
             <Field label="HOD Name" value={editingDept.hodName} onChange={(v) => setEditingDept({ ...editingDept, hodName: v, hodIsPlaceholder: false })} />
             <Field label="HOD Qualification" value={editingDept.hodQualification} onChange={(v) => setEditingDept({ ...editingDept, hodQualification: v })} />
             <TextAreaField label="Introduction" value={editingDept.introduction} onChange={(v) => setEditingDept({ ...editingDept, introduction: v })} />
-            <ModalActions onCancel={() => setEditingDept(null)} />
+            <ModalActions onCancel={() => setEditingDept(null)} busy={busy} />
           </form>
         </ModalShell>
       )}
@@ -1168,20 +1134,22 @@ export const AdminDashboardPage: React.FC = () => {
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingFaculty.name.trim()) return;
-              upsertFaculty({ ...editingFaculty, isPlaceholder: false });
-              setEditingFaculty(null);
+              runAsync(async () => {
+                await upsertFaculty({ ...editingFaculty, isPlaceholder: false });
+                setEditingFaculty(null);
+              }, 'Failed to save faculty member.');
             }}
             className="space-y-3"
           >
             <Field label="Full Name" value={editingFaculty.name} onChange={(v) => setEditingFaculty({ ...editingFaculty, name: v })} required />
-            <Field label="Designation" value={editingFaculty.designation} onChange={(v) => setEditingFaculty({ ...editingFaculty, designation: v })} />
-            <Field label="Department Name" value={editingFaculty.departmentName} onChange={(v) => setEditingFaculty({ ...editingFaculty, departmentName: v })} />
+            <Field label="Designation" value={editingFaculty.designation} onChange={(v) => setEditingFaculty({ ...editingFaculty, designation: v })} required />
+            <Field label="Department Name" value={editingFaculty.departmentName} onChange={(v) => setEditingFaculty({ ...editingFaculty, departmentName: v })} required />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Qualification" value={editingFaculty.qualification} onChange={(v) => setEditingFaculty({ ...editingFaculty, qualification: v })} />
               <Field label="Experience" value={editingFaculty.experience} onChange={(v) => setEditingFaculty({ ...editingFaculty, experience: v })} />
             </div>
             <Field label="Photo URL (Optional)" value={editingFaculty.imageUrl} onChange={(v) => setEditingFaculty({ ...editingFaculty, imageUrl: v })} />
-            <ModalActions onCancel={() => setEditingFaculty(null)} />
+            <ModalActions onCancel={() => setEditingFaculty(null)} busy={busy} />
           </form>
         </ModalShell>
       )}
@@ -1193,8 +1161,10 @@ export const AdminDashboardPage: React.FC = () => {
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingNotice.title.trim()) return;
-              upsertNotice({ ...editingNotice, isPlaceholder: false });
-              setEditingNotice(null);
+              runAsync(async () => {
+                await upsertNotice({ ...editingNotice, isPlaceholder: false });
+                setEditingNotice(null);
+              }, 'Failed to save notice.');
             }}
             className="space-y-3"
           >
@@ -1218,7 +1188,7 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
             <TextAreaField label="Description" value={editingNotice.description} onChange={(v) => setEditingNotice({ ...editingNotice, description: v })} />
             <Field label="Attachment URL (Optional)" value={editingNotice.attachmentUrl} onChange={(v) => setEditingNotice({ ...editingNotice, attachmentUrl: v })} />
-            <ModalActions onCancel={() => setEditingNotice(null)} />
+            <ModalActions onCancel={() => setEditingNotice(null)} busy={busy} />
           </form>
         </ModalShell>
       )}
@@ -1230,8 +1200,10 @@ export const AdminDashboardPage: React.FC = () => {
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingEvent.title.trim()) return;
-              upsertNewsEvent({ ...editingEvent, isPlaceholder: false });
-              setEditingEvent(null);
+              runAsync(async () => {
+                await upsertNewsEvent({ ...editingEvent, isPlaceholder: false });
+                setEditingEvent(null);
+              }, 'Failed to save event.');
             }}
             className="space-y-3"
           >
@@ -1245,17 +1217,26 @@ export const AdminDashboardPage: React.FC = () => {
                   onChange={(e) => setEditingEvent({ ...editingEvent, category: e.target.value as NewsCategory })}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
                 >
-                  {['Latest News', 'College Events', 'Technical Activities', 'Workshops', 'Seminars', 'Cultural Activities', 'Sports Events', 'Announcements'].map((c) => (
+                  {[
+                    'Latest News',
+                    'College Events',
+                    'Technical Activities',
+                    'Workshops',
+                    'Seminars',
+                    'Cultural Activities',
+                    'Sports Events',
+                    'Announcements',
+                  ].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
               </div>
             </div>
-            <Field label="Location" value={editingEvent.location} onChange={(v) => setEditingEvent({ ...editingEvent, location: v })} />
+            <Field label="Location" value={editingEvent.location} onChange={(v) => setEditingEvent({ ...editingEvent, location: v })} required />
             <Field label="Image URL" value={editingEvent.imageUrl} onChange={(v) => setEditingEvent({ ...editingEvent, imageUrl: v })} />
             <TextAreaField label="Summary" value={editingEvent.summary} onChange={(v) => setEditingEvent({ ...editingEvent, summary: v })} />
             <TextAreaField label="Full Description" value={editingEvent.description} onChange={(v) => setEditingEvent({ ...editingEvent, description: v })} />
-            <ModalActions onCancel={() => setEditingEvent(null)} />
+            <ModalActions onCancel={() => setEditingEvent(null)} busy={busy} />
           </form>
         </ModalShell>
       )}
@@ -1267,8 +1248,10 @@ export const AdminDashboardPage: React.FC = () => {
             onSubmit={(e) => {
               e.preventDefault();
               if (!editingGallery.title.trim()) return;
-              upsertGalleryItem(editingGallery);
-              setEditingGallery(null);
+              runAsync(async () => {
+                await upsertGalleryItem(editingGallery);
+                setEditingGallery(null);
+              }, 'Failed to save gallery image.');
             }}
             className="space-y-3"
           >
@@ -1281,16 +1264,24 @@ export const AdminDashboardPage: React.FC = () => {
                   onChange={(e) => setEditingGallery({ ...editingGallery, category: e.target.value as GalleryCategory })}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
                 >
-                  {['Campus', 'Laboratories', 'Events', 'Workshops', 'Sports', 'Cultural Activities', 'Student Activities'].map((c) => (
+                  {[
+                    'Campus',
+                    'Laboratories',
+                    'Events',
+                    'Workshops',
+                    'Sports',
+                    'Cultural Activities',
+                    'Student Activities',
+                  ].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
               </div>
               <Field label="Year / Date" value={editingGallery.date} onChange={(v) => setEditingGallery({ ...editingGallery, date: v })} />
             </div>
-            <Field label="Image URL" value={editingGallery.imageUrl} onChange={(v) => setEditingGallery({ ...editingGallery, imageUrl: v })} />
+            <Field label="Image URL" value={editingGallery.imageUrl} onChange={(v) => setEditingGallery({ ...editingGallery, imageUrl: v })} required />
             <TextAreaField label="Caption" value={editingGallery.caption} onChange={(v) => setEditingGallery({ ...editingGallery, caption: v })} />
-            <ModalActions onCancel={() => setEditingGallery(null)} />
+            <ModalActions onCancel={() => setEditingGallery(null)} busy={busy} />
           </form>
         </ModalShell>
       )}
@@ -1359,7 +1350,7 @@ const TextAreaField: React.FC<{
   </div>
 );
 
-const ModalActions: React.FC<{ onCancel: () => void }> = ({ onCancel }) => (
+const ModalActions: React.FC<{ onCancel: () => void; busy?: boolean }> = ({ onCancel, busy }) => (
   <div className="pt-3 flex justify-end gap-3">
     <button
       type="button"
@@ -1370,9 +1361,10 @@ const ModalActions: React.FC<{ onCancel: () => void }> = ({ onCancel }) => (
     </button>
     <button
       type="submit"
-      className="px-5 py-2 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-xs font-semibold cursor-pointer"
+      disabled={busy}
+      className="px-5 py-2 rounded-md bg-[#0F2544] hover:bg-[#17345E] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
     >
-      Save Changes
+      {busy ? 'Saving...' : 'Save to Firestore'}
     </button>
   </div>
 );

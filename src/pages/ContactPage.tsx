@@ -15,30 +15,39 @@ export const ContactPage: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const next: Record<string, string> = {};
     if (name.trim().length < 2) next.name = 'Please enter your name.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = 'Enter a valid email address.';
     if (subject.trim().length < 2) next.subject = 'Please add a subject.';
-    if (message.trim().length < 10) next.message = 'Please write at least 10 characters.';
+    if (message.trim().length < 5) next.message = 'Please write at least 5 characters.';
     setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0 || submitting) return;
 
-    submitContactMessage({
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      subject: subject.trim(),
-      message: message.trim(),
-    });
-    setSubmitted(true);
-    pushToast('Message sent to the campus office.');
-    setName('');
-    setEmail('');
-    setPhone('');
-    setSubject('');
-    setMessage('');
+    setSubmitting(true);
+    try {
+      await submitContactMessage({
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        subject: subject.trim(),
+        message: message.trim(),
+      });
+      setSubmitted(true);
+      pushToast('Message delivered to the campus office.');
+      setName('');
+      setEmail('');
+      setPhone('');
+      setSubject('');
+      setMessage('');
+    } catch {
+      pushToast('Could not send message. Please try again.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

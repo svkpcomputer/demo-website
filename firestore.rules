@@ -1,0 +1,429 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Shared Security Primitives
+    // ------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'svkpcomputer@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isMapList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidHero(data) {
+      return data.keys().hasAll([
+        'badgeText', 'headline', 'subheadline', 'welcomeText', 'imageUrl',
+        'admissionBannerVisible', 'admissionBannerText', 'primaryCtaLabel',
+        'secondaryCtaLabel', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'badgeText', 'headline', 'subheadline', 'welcomeText', 'imageUrl',
+        'admissionBannerVisible', 'admissionBannerText', 'primaryCtaLabel',
+        'secondaryCtaLabel', 'updatedAt'
+      ])
+      && isStr(data.badgeText, 0, 200)
+      && isStr(data.headline, 1, 200)
+      && isStr(data.subheadline, 0, 600)
+      && isStr(data.welcomeText, 0, 600)
+      && isStr(data.imageUrl, 0, 1000)
+      && data.admissionBannerVisible is bool
+      && isStr(data.admissionBannerText, 0, 300)
+      && isStr(data.primaryCtaLabel, 1, 60)
+      && isStr(data.secondaryCtaLabel, 1, 60)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll([
+        'instituteShortName', 'instituteFullName', 'addressLine1',
+        'phone', 'email', 'website', 'gtuCode', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'instituteShortName', 'instituteFullName', 'campusName',
+        'addressLine1', 'addressLine2', 'cityDistrictState', 'pincode',
+        'phone', 'admissionPhone', 'alternatePhone', 'email', 'website',
+        'gtuCode', 'affiliation', 'approval', 'instituteType',
+        'establishedYear', 'officeHours', 'mapEmbedUrl', 'distances',
+        'socialLinks', 'updatedAt'
+      ])
+      && isStr(data.instituteShortName, 1, 80)
+      && isStr(data.instituteFullName, 1, 200)
+      && isOptStr(data, 'campusName', 100)
+      && isStr(data.addressLine1, 1, 200)
+      && isOptStr(data, 'addressLine2', 200)
+      && isOptStr(data, 'cityDistrictState', 160)
+      && isOptStr(data, 'pincode', 12)
+      && isStr(data.phone, 1, 40)
+      && isOptStr(data, 'admissionPhone', 40)
+      && isOptStr(data, 'alternatePhone', 40)
+      && isStr(data.email, 3, 150)
+      && isStr(data.website, 0, 200)
+      && isStr(data.gtuCode, 1, 20)
+      && isOptStr(data, 'affiliation', 200)
+      && isOptStr(data, 'approval', 200)
+      && isOptStr(data, 'instituteType', 200)
+      && isOptStr(data, 'establishedYear', 10)
+      && isOptStr(data, 'officeHours', 160)
+      && isOptStr(data, 'mapEmbedUrl', 1000)
+      && (!('distances' in data) || isMapList(data.distances, 10))
+      && (!('socialLinks' in data) || data.socialLinks is map)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+        'id', 'slug', 'name', 'departmentId', 'departmentName',
+        'duration', 'intake', 'eligibility', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'slug', 'name', 'departmentId', 'departmentName',
+        'degreeType', 'duration', 'intake', 'eligibility', 'gtuCode',
+        'summary', 'details', 'careerAreas', 'curriculumHighlights',
+        'admissionInfo', 'imageUrl', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.slug, 1, 128)
+      && isStr(data.name, 1, 160)
+      && isStr(data.departmentId, 1, 128)
+      && isStr(data.departmentName, 1, 120)
+      && isOptStr(data, 'degreeType', 120)
+      && isStr(data.duration, 1, 80)
+      && isStr(data.intake, 1, 60)
+      && isStr(data.eligibility, 1, 400)
+      && isOptStr(data, 'gtuCode', 40)
+      && isOptStr(data, 'summary', 500)
+      && isOptStr(data, 'details', 2500)
+      && (!('careerAreas' in data) || isStringList(data.careerAreas, 15))
+      && (!('curriculumHighlights' in data) || isStringList(data.curriculumHighlights, 15))
+      && isOptStr(data, 'admissionInfo', 500)
+      && isOptStr(data, 'imageUrl', 1000)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll([
+        'id', 'slug', 'name', 'shortName', 'code', 'intake', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'slug', 'name', 'shortName', 'code', 'intake', 'introduction',
+        'hodName', 'hodDesignation', 'hodQualification', 'hodEmail',
+        'hodIsPlaceholder', 'laboratories', 'activities', 'studentProjects',
+        'imageUrl', 'galleryImages', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.slug, 1, 128)
+      && isStr(data.name, 1, 140)
+      && isStr(data.shortName, 1, 60)
+      && isStr(data.code, 1, 20)
+      && isStr(data.intake, 1, 60)
+      && isOptStr(data, 'introduction', 1500)
+      && isOptStr(data, 'hodName', 140)
+      && isOptStr(data, 'hodDesignation', 120)
+      && isOptStr(data, 'hodQualification', 200)
+      && isOptStr(data, 'hodEmail', 150)
+      && (!('hodIsPlaceholder' in data) || data.hodIsPlaceholder is bool)
+      && (!('laboratories' in data) || isMapList(data.laboratories, 20))
+      && (!('activities' in data) || isStringList(data.activities, 20))
+      && (!('studentProjects' in data) || isStringList(data.studentProjects, 20))
+      && isOptStr(data, 'imageUrl', 1000)
+      && (!('galleryImages' in data) || isStringList(data.galleryImages, 20))
+      && data.updatedAt == request.time;
+    }
+
+    function isValidFaculty(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'designation', 'departmentId', 'departmentName', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'name', 'designation', 'departmentId', 'departmentName',
+        'qualification', 'experience', 'specialization', 'email',
+        'imageUrl', 'isPlaceholder', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.name, 1, 140)
+      && isStr(data.designation, 1, 120)
+      && isStr(data.departmentId, 1, 128)
+      && isStr(data.departmentName, 1, 120)
+      && isOptStr(data, 'qualification', 200)
+      && isOptStr(data, 'experience', 80)
+      && isOptStr(data, 'specialization', 240)
+      && isOptStr(data, 'email', 150)
+      && isOptStr(data, 'imageUrl', 1000)
+      && (!('isPlaceholder' in data) || data.isPlaceholder is bool)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'date', 'category', 'description', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'title', 'date', 'category', 'description',
+        'attachmentUrl', 'isNew', 'isPlaceholder', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.title, 1, 240)
+      && isStr(data.date, 1, 30)
+      && (data.category in ['Notice', 'Academic', 'Examination', 'Admission', 'Circular'])
+      && isStr(data.description, 0, 2000)
+      && isOptStr(data, 'attachmentUrl', 1000)
+      && (!('isNew' in data) || data.isNew is bool)
+      && (!('isPlaceholder' in data) || data.isPlaceholder is bool)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidNewsEvent(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'date', 'category', 'location', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'title', 'date', 'category', 'location',
+        'summary', 'description', 'imageUrl', 'isPlaceholder', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.title, 1, 240)
+      && isStr(data.date, 1, 30)
+      && (data.category in [
+        'Latest News', 'College Events', 'Technical Activities', 'Workshops',
+        'Seminars', 'Cultural Activities', 'Sports Events', 'Announcements'
+      ])
+      && isStr(data.location, 1, 160)
+      && isOptStr(data, 'summary', 500)
+      && isOptStr(data, 'description', 2500)
+      && isOptStr(data, 'imageUrl', 1000)
+      && (!('isPlaceholder' in data) || data.isPlaceholder is bool)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'category', 'imageUrl', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'title', 'category', 'caption', 'date', 'imageUrl', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.title, 1, 180)
+      && (data.category in [
+        'Campus', 'Laboratories', 'Events', 'Workshops',
+        'Sports', 'Cultural Activities', 'Student Activities'
+      ])
+      && isOptStr(data, 'caption', 500)
+      && isOptStr(data, 'date', 40)
+      && isStr(data.imageUrl, 1, 1000)
+      && data.updatedAt == request.time;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll([
+        'id', 'studentName', 'mobile', 'email', 'courseId',
+        'courseName', 'qualification', 'message', 'status', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'studentName', 'mobile', 'email', 'courseId',
+        'courseName', 'qualification', 'message', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.studentName, 2, 140)
+      && isStr(data.mobile, 8, 20)
+      && isStr(data.email, 5, 160)
+      && isStr(data.courseId, 1, 128)
+      && isStr(data.courseName, 1, 180)
+      && isStr(data.qualification, 1, 140)
+      && isStr(data.message, 0, 1500)
+      && (data.status in ['New', 'Contacted', 'Counselled', 'Closed']);
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isStr(data.name, 2, 140)
+      && isStr(data.email, 5, 160)
+      && isStr(data.phone, 0, 25)
+      && isStr(data.subject, 2, 200)
+      && isStr(data.message, 5, 2000)
+      && (data.status in ['Unread', 'Read', 'Replied']);
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+      && data.keys().hasOnly(['email', 'createdAt'])
+      && isStr(data.email, 5, 160)
+      && data.createdAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Connection Health Check Doc (read-only ping)
+    // ------------------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Public Site Configuration (Admin Write Only)
+    // ------------------------------------------------------------------
+    match /siteConfig/hero {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidHero(incoming());
+      allow delete: if false;
+    }
+
+    match /siteConfig/contact {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidContact(incoming());
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Public Academic Catalogs (Public Read, Admin Write)
+    // ------------------------------------------------------------------
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(courseId) && isValidCourse(incoming()) && incoming().id == courseId;
+      allow update: if isAdmin() && isValidId(courseId) && isValidCourse(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    match /departments/{deptId} {
+      allow get: if isValidId(deptId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(deptId) && isValidDepartment(incoming()) && incoming().id == deptId;
+      allow update: if isAdmin() && isValidId(deptId) && isValidDepartment(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(deptId);
+    }
+
+    match /faculty/{facultyId} {
+      allow get: if isValidId(facultyId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(facultyId) && isValidFaculty(incoming()) && incoming().id == facultyId;
+      allow update: if isAdmin() && isValidId(facultyId) && isValidFaculty(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(facultyId);
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) && incoming().id == noticeId;
+      allow update: if isAdmin() && isValidId(noticeId) && isValidNotice(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
+    match /newsEvents/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(eventId) && isValidNewsEvent(incoming()) && incoming().id == eventId;
+      allow update: if isAdmin() && isValidId(eventId) && isValidNewsEvent(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(eventId);
+    }
+
+    match /gallery/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(itemId) && isValidGalleryItem(incoming()) && incoming().id == itemId;
+      allow update: if isAdmin() && isValidId(itemId) && isValidGalleryItem(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // ------------------------------------------------------------------
+    // PII Collections: Public Create Only, Admin Read/Update/Delete
+    // ------------------------------------------------------------------
+    match /enquiries/{enquiryId} {
+      allow get: if isAdmin() && isValidId(enquiryId);
+      allow list: if isAdmin();
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().id == enquiryId
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+      allow update: if isAdmin()
+        && isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    match /contactMessages/{messageId} {
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().id == messageId
+        && incoming().status == 'Unread'
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+      allow update: if isAdmin()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // ------------------------------------------------------------------
+    // RBAC Admin Allowlist
+    // ------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminMember(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

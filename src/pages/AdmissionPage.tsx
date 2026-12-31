@@ -61,28 +61,37 @@ export const AdmissionPage: React.FC = () => {
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate() || submitting) return;
 
-    const course = data.courses.find((c) => c.id === courseId);
-    submitEnquiry({
-      studentName: studentName.trim(),
-      mobile: mobile.trim(),
-      email: email.trim(),
-      courseId,
-      courseName: course?.name || 'Diploma Engineering',
-      qualification: qualification.trim(),
-      message: message.trim(),
-    });
+    setSubmitting(true);
+    try {
+      const course = data.courses.find((c) => c.id === courseId);
+      await submitEnquiry({
+        studentName: studentName.trim(),
+        mobile: mobile.trim(),
+        email: email.trim(),
+        courseId,
+        courseName: course?.name || 'Diploma Engineering',
+        qualification: qualification.trim(),
+        message: message.trim(),
+      });
 
-    setSubmitted(true);
-    pushToast('Admission enquiry submitted successfully.');
-    setStudentName('');
-    setMobile('');
-    setEmail('');
-    setMessage('');
-    setErrors({});
+      setSubmitted(true);
+      pushToast('Admission enquiry saved to the database.');
+      setStudentName('');
+      setMobile('');
+      setEmail('');
+      setMessage('');
+      setErrors({});
+    } catch {
+      pushToast('Could not submit enquiry. Please verify connection and try again.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

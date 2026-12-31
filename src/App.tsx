@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { InstituteProvider, useInstitute } from './context/InstituteContext';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -93,8 +94,10 @@ const AppShell: React.FC = () => {
 
 export default function App() {
   return (
-    <InstituteProvider>
-      <AppShell />
-    </InstituteProvider>
+    <ErrorBoundary>
+      <InstituteProvider>
+        <AppShell />
+      </InstituteProvider>
+    </ErrorBoundary>
   );
 }

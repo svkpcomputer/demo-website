@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "HeroBanner": {
+      "title": "HeroBanner",
+      "description": "Homepage hero banner content managed by institute administrators.",
+      "type": "object",
+      "properties": {
+        "badgeText": { "type": "string", "maxLength": 200 },
+        "headline": { "type": "string", "maxLength": 200 },
+        "subheadline": { "type": "string", "maxLength": 600 },
+        "welcomeText": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "admissionBannerVisible": { "type": "boolean" },
+        "admissionBannerText": { "type": "string", "maxLength": 300 },
+        "primaryCtaLabel": { "type": "string", "maxLength": 60 },
+        "secondaryCtaLabel": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["badgeText", "headline", "subheadline", "welcomeText", "imageUrl", "admissionBannerVisible", "admissionBannerText", "primaryCtaLabel", "secondaryCtaLabel", "updatedAt"]
+    },
+    "ContactInfo": {
+      "title": "ContactInfo",
+      "description": "Official SVKP Institute contact information and campus metadata.",
+      "type": "object",
+      "properties": {
+        "instituteShortName": { "type": "string", "maxLength": 80 },
+        "instituteFullName": { "type": "string", "maxLength": 200 },
+        "campusName": { "type": "string", "maxLength": 100 },
+        "addressLine1": { "type": "string", "maxLength": 200 },
+        "addressLine2": { "type": "string", "maxLength": 200 },
+        "cityDistrictState": { "type": "string", "maxLength": 160 },
+        "pincode": { "type": "string", "maxLength": 12 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "admissionPhone": { "type": "string", "maxLength": 40 },
+        "alternatePhone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 150 },
+        "website": { "type": "string", "maxLength": 200 },
+        "gtuCode": { "type": "string", "maxLength": 20 },
+        "affiliation": { "type": "string", "maxLength": 200 },
+        "approval": { "type": "string", "maxLength": 200 },
+        "instituteType": { "type": "string", "maxLength": 200 },
+        "establishedYear": { "type": "string", "maxLength": 10 },
+        "officeHours": { "type": "string", "maxLength": 160 },
+        "mapEmbedUrl": { "type": "string", "maxLength": 1000 },
+        "distances": { "type": "array" },
+        "socialLinks": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instituteShortName", "instituteFullName", "addressLine1", "phone", "email", "website", "gtuCode", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Diploma engineering course offered by SVKP Institute.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "degreeType": { "type": "string", "maxLength": 120 },
+        "duration": { "type": "string", "maxLength": 80 },
+        "intake": { "type": "string", "maxLength": 60 },
+        "eligibility": { "type": "string", "maxLength": 400 },
+        "gtuCode": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "details": { "type": "string", "maxLength": 2500 },
+        "careerAreas": { "type": "array" },
+        "curriculumHighlights": { "type": "array" },
+        "admissionInfo": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "departmentId", "departmentName", "duration", "intake", "eligibility", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Academic department record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "shortName": { "type": "string", "maxLength": 60 },
+        "code": { "type": "string", "maxLength": 20 },
+        "intake": { "type": "string", "maxLength": 60 },
+        "introduction": { "type": "string", "maxLength": 1500 },
+        "hodName": { "type": "string", "maxLength": 140 },
+        "hodDesignation": { "type": "string", "maxLength": 120 },
+        "hodQualification": { "type": "string", "maxLength": 200 },
+        "hodEmail": { "type": "string", "maxLength": 150 },
+        "hodIsPlaceholder": { "type": "boolean" },
+        "laboratories": { "type": "array" },
+        "activities": { "type": "array" },
+        "studentProjects": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "galleryImages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "shortName", "code", "intake", "updatedAt"]
+    },
+    "FacultyMember": {
+      "title": "FacultyMember",
+      "description": "Faculty directory profile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "departmentName": { "type": "string", "maxLength": 120 },
+        "qualification": { "type": "string", "maxLength": 200 },
+        "experience": { "type": "string", "maxLength": 80 },
+        "specialization": { "type": "string", "maxLength": 240 },
+        "email": { "type": "string", "maxLength": 150 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "isPlaceholder": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "designation", "departmentId", "departmentName", "updatedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Student notice or official circular.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "date": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "enum": ["Notice", "Academic", "Examination", "Admission", "Circular"] },
+        "description": { "type": "string", "maxLength": 2000 },
+        "attachmentUrl": { "type": "string", "maxLength": 1000 },
+        "isNew": { "type": "boolean" },
+        "isPlaceholder": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "date", "category", "description", "updatedAt"]
+    },
+    "NewsEvent": {
+      "title": "NewsEvent",
+      "description": "Campus news, workshops, seminars, or events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "date": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "enum": ["Latest News", "College Events", "Technical Activities", "Workshops", "Seminars", "Cultural Activities", "Sports Events", "Announcements"] },
+        "location": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "isPlaceholder": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "date", "category", "location", "updatedAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Campus photo gallery entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string", "enum": ["Campus", "Laboratories", "Events", "Workshops", "Sports", "Cultural Activities", "Student Activities"] },
+        "caption": { "type": "string", "maxLength": 500 },
+        "date": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "imageUrl", "updatedAt"]
+    },
+    "AdmissionEnquiry": {
+      "title": "AdmissionEnquiry",
+      "description": "Student admission enquiry containing PII (admin-readable only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "mobile": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseName": { "type": "string", "maxLength": 180 },
+        "qualification": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Counselled", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentName", "mobile", "email", "courseId", "courseName", "qualification", "message", "status", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "General contact form submission containing PII (admin-readable only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Unread", "Read", "Replied"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "phone", "subject", "message", "status", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Allowlisted administrator account.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteConfig/hero": { "schema": { "$ref": "#/entities/HeroBanner" }, "description": "Singleton hero banner document." },
+    "/siteConfig/contact": { "schema": { "$ref": "#/entities/ContactInfo" }, "description": "Singleton institute contact document." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Public diploma engineering courses catalog." },
+    "/departments/{deptId}": { "schema": { "$ref": "#/entities/Department" }, "description": "Public academic departments." },
+    "/faculty/{facultyId}": { "schema": { "$ref": "#/entities/FacultyMember" }, "description": "Public faculty directory." },
+    "/notices/{noticeId}": { "schema": { "$ref": "#/entities/Notice" }, "description": "Public student notices." },
+    "/newsEvents/{eventId}": { "schema": { "$ref": "#/entities/NewsEvent" }, "description": "Public campus news and events." },
+    "/gallery/{itemId}": { "schema": { "$ref": "#/entities/GalleryItem" }, "description": "Public campus gallery images." },
+    "/enquiries/{enquiryId}": { "schema": { "$ref": "#/entities/AdmissionEnquiry" }, "description": "PII-isolated admission enquiries (public create, admin read/update/delete)." },
+    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "PII-isolated contact messages (public create, admin read/update/delete)." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMember" }, "description": "Trusted admin allowlist." }
+  }
+}
